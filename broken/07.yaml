@@ -1,0 +1,5 @@
+# Поломка B7. Запуск: docker compose -f compose.yaml -f broken/07.yaml up -d
+services:
+  rabbitmq:
+    restart: "no"
+    command: ["true"]

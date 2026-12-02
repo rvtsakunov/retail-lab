@@ -1,0 +1,307 @@
+# Учебный магазин RV School на основе AWS Retail Store Sample App v1.6.3 (MIT-0).
+# Образы – копии оригинальных в ghcr.io/rvtsakunov/docker-lab, скачиваются без логина.
+# Запуск: docker compose up -d   |  с поиском: docker compose --profile search up -d
+name: retail-lab
+services:
+  cart:
+    cap_add:
+    - NET_BIND_SERVICE
+    cap_drop:
+    - all
+    depends_on:
+      carts-db:
+        condition: service_healthy
+        required: true
+    environment:
+    - SERVER_TOMCAT_ACCESSLOG_ENABLED=true
+    - RETAIL_CART_PERSISTENCE_PROVIDER=dynamodb
+    - RETAIL_CART_PERSISTENCE_DYNAMODB_ENDPOINT=http://carts-db:8000
+    - RETAIL_CART_PERSISTENCE_DYNAMODB_CREATE_TABLE=true
+    - AWS_ACCESS_KEY_ID=key
+    - AWS_SECRET_ACCESS_KEY=dummy
+    healthcheck:
+      interval: 10s
+      retries: 3
+      start_period: 15s
+      test:
+      - CMD-SHELL
+      - curl -f http://localhost:8080/actuator/health || exit 1
+      timeout: 10s
+    hostname: carts
+    read_only: true
+    restart: always
+    security_opt:
+    - no-new-privileges:true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid
+    image: ghcr.io/rvtsakunov/docker-lab/cart:1.6.3
+    ports:
+    - 8082:8080
+  carts-db:
+    cap_add:
+    - CHOWN
+    - SETGID
+    - SETUID
+    cap_drop:
+    - all
+    healthcheck:
+      interval: 5s
+      retries: 3
+      test:
+      - CMD-SHELL
+      - exit 0
+      timeout: 15s
+    hostname: carts-db
+    image: ghcr.io/rvtsakunov/docker-lab/dynamodb-local:1.20.0
+    read_only: true
+    restart: always
+    security_opt:
+    - no-new-privileges:true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid
+  catalog:
+    cap_drop:
+    - all
+    depends_on:
+      catalog-db:
+        condition: service_healthy
+        required: true
+        restart: true
+    environment:
+    - GIN_MODE=release
+    - reschedule=on-node-failure
+    - RETAIL_CATALOG_PERSISTENCE_PROVIDER=mysql
+    - RETAIL_CATALOG_PERSISTENCE_PASSWORD=${DB_PASSWORD:-lab-password}
+    - RETAIL_CATALOG_PERSISTENCE_ENDPOINT=catalog-db:3306
+    - RETAIL_CATALOG_SEARCH_ENABLED=${SEARCH_ENABLED:-false}
+    - RETAIL_CATALOG_SEARCH_OS_ENDPOINT=http://opensearch:9200
+    - RETAIL_CATALOG_SEARCH_OS_INDEX=products
+    - RETAIL_CATALOG_SEARCH_OS_TLS_SKIP_VERIFY=true
+    healthcheck:
+      interval: 10s
+      retries: 3
+      test:
+      - CMD-SHELL
+      - curl -f http://localhost:8080/health || exit 1
+      timeout: 10s
+    hostname: catalog
+    restart: always
+    security_opt:
+    - no-new-privileges:true
+    image: ghcr.io/rvtsakunov/docker-lab/catalog:1.6.3
+    ports:
+    - 8081:8080
+  catalog-db:
+    environment:
+    - reschedule=on-node-failure
+    - MYSQL_ROOT_PASSWORD=${DB_PASSWORD:-lab-password}
+    - MYSQL_ALLOW_EMPTY_PASSWORD=true
+    - MYSQL_DATABASE=catalogdb
+    - MYSQL_USER=catalog_user
+    - MYSQL_PASSWORD=${DB_PASSWORD:-lab-password}
+    healthcheck:
+      interval: 10s
+      retries: 3
+      start_period: 30s
+      test:
+      - CMD
+      - mysqladmin
+      - ping
+      - -h
+      - localhost
+      - -u
+      - catalog_user
+      - -p${DB_PASSWORD:-lab-password}
+      timeout: 5s
+    hostname: catalog-db
+    image: ghcr.io/rvtsakunov/docker-lab/mariadb:10.9
+    restart: always
+    security_opt:
+    - no-new-privileges:true
+  checkout:
+    cap_add:
+    - NET_BIND_SERVICE
+    cap_drop:
+    - all
+    depends_on:
+      checkout-redis:
+        condition: service_healthy
+        required: true
+    environment:
+    - RETAIL_CHECKOUT_PERSISTENCE_PROVIDER=redis
+    - RETAIL_CHECKOUT_PERSISTENCE_REDIS_URL=redis://checkout-redis:6379
+    - RETAIL_CHECKOUT_ENDPOINTS_ORDERS=http://orders:8080
+    healthcheck:
+      interval: 10s
+      retries: 3
+      test:
+      - CMD-SHELL
+      - curl -f http://localhost:8080/health || exit 1
+      timeout: 10s
+    hostname: checkout
+    read_only: true
+    restart: always
+    tmpfs:
+    - /tmp:rw,noexec,nosuid
+    image: ghcr.io/rvtsakunov/docker-lab/checkout:1.6.3
+  checkout-redis:
+    healthcheck:
+      interval: 1s
+      retries: 30
+      test:
+      - CMD
+      - redis-cli
+      - ping
+      timeout: 3s
+    hostname: checkout-redis
+    image: ghcr.io/rvtsakunov/docker-lab/redis:6.0-alpine
+    restart: always
+  opensearch:
+    environment:
+    - discovery.type=single-node
+    - plugins.security.disabled=true
+    - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
+    - DISABLE_INSTALL_DEMO_CONFIG=true
+    healthcheck:
+      interval: 10s
+      retries: 5
+      start_period: 60s
+      test:
+      - CMD-SHELL
+      - curl -f http://localhost:9200/_cluster/health || exit 1
+      timeout: 10s
+    hostname: opensearch
+    image: ghcr.io/rvtsakunov/docker-lab/opensearch:3.5.0
+    restart: always
+    volumes:
+    - source: opensearch-data
+      target: /usr/share/opensearch/data
+      type: volume
+      volume: {}
+    profiles:
+    - search
+  orders:
+    cap_add:
+    - NET_BIND_SERVICE
+    cap_drop:
+    - all
+    depends_on:
+      orders-db:
+        condition: service_healthy
+        required: true
+        restart: true
+    environment:
+    - reschedule=on-node-failure
+    - SERVER_TOMCAT_ACCESSLOG_ENABLED=true
+    - RETAIL_ORDERS_PERSISTENCE_PROVIDER=postgres
+    - RETAIL_ORDERS_PERSISTENCE_ENDPOINT=orders-db:5432
+    - RETAIL_ORDERS_PERSISTENCE_NAME=orders
+    - RETAIL_ORDERS_PERSISTENCE_USERNAME=orders_user
+    - RETAIL_ORDERS_PERSISTENCE_PASSWORD=${DB_PASSWORD:-lab-password}
+    - RETAIL_ORDERS_MESSAGING_PROVIDER=rabbitmq
+    - RETAIL_ORDERS_MESSAGING_RABBITMQ_ADDRESSES=rabbitmq:5672
+    - RETAIL_ORDERS_MESSAGING_RABBITMQ_USERNAME=rabbitmq
+    - RETAIL_ORDERS_MESSAGING_RABBITMQ_PASSWORD=${DB_PASSWORD:-lab-password}
+    healthcheck:
+      interval: 10s
+      retries: 3
+      start_period: 15s
+      test:
+      - CMD-SHELL
+      - curl -f http://localhost:8080/actuator/health || exit 1
+      timeout: 10s
+    hostname: orders
+    read_only: true
+    restart: always
+    security_opt:
+    - no-new-privileges:true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid
+    image: ghcr.io/rvtsakunov/docker-lab/orders:1.6.3
+    volumes:
+    - lab-share:/lab:ro
+  orders-db:
+    environment:
+    - reschedule=on-node-failure
+    - POSTGRES_PASSWORD=${DB_PASSWORD:-lab-password}
+    - POSTGRES_DB=orders
+    - POSTGRES_USER=orders_user
+    healthcheck:
+      interval: 10s
+      retries: 30
+      test:
+      - CMD-SHELL
+      - pg_isready -d orders -U orders_user
+      timeout: 5s
+    hostname: orders-db
+    image: ghcr.io/rvtsakunov/docker-lab/postgres:16.1
+    restart: always
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - orders-data:/var/lib/postgresql/data
+  rabbitmq:
+    environment:
+    - RABBITMQ_DEFAULT_USER=rabbitmq
+    - RABBITMQ_DEFAULT_PASS=${DB_PASSWORD:-lab-password}
+    hostname: rabbitmq
+    image: ghcr.io/rvtsakunov/docker-lab/rabbitmq:3-management
+    restart: always
+    security_opt:
+    - no-new-privileges:true
+  ui:
+    cap_drop:
+    - ALL
+    depends_on:
+      cart:
+        condition: service_healthy
+        required: true
+        restart: true
+      catalog:
+        condition: service_healthy
+        required: true
+        restart: true
+      checkout:
+        condition: service_healthy
+        required: true
+        restart: true
+      orders:
+        condition: service_healthy
+        required: true
+        restart: true
+    environment:
+    - JAVA_OPTS=-XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/urandom
+    - SERVER_TOMCAT_ACCESSLOG_ENABLED=true
+    - RETAIL_UI_SEARCH_ENABLED=${SEARCH_ENABLED:-false}
+    - RETAIL_UI_ENDPOINTS_CATALOG=http://catalog:8080
+    - RETAIL_UI_ENDPOINTS_CARTS=http://carts:8080
+    - RETAIL_UI_ENDPOINTS_ORDERS=http://orders:8080
+    - RETAIL_UI_ENDPOINTS_CHECKOUT=http://checkout:8080
+    healthcheck:
+      interval: 10s
+      retries: 3
+      start_period: 15s
+      test:
+      - CMD-SHELL
+      - curl -s -f http://localhost:8080/actuator/health || exit 1
+      timeout: 10s
+    hostname: ui
+    mem_limit: 512m
+    ports:
+    - 8888:8080
+    restart: always
+    image: ghcr.io/rvtsakunov/docker-lab/ui:1.6.3
+  lab:
+    image: ghcr.io/rvtsakunov/docker-lab/lab:1.1
+    hostname: lab
+    restart: always
+    environment:
+    - DB_PASSWORD=${DB_PASSWORD:-lab-password}
+    - LAB_SCENARIO=${LAB_SCENARIO:-}
+    volumes:
+    - lab-share:/share
+    mem_limit: 64m
+volumes:
+  opensearch-data: {}
+  lab-share: {}
+  orders-data: {}

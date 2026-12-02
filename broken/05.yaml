@@ -1,0 +1,9 @@
+# Поломка B5. Запуск: docker compose -f compose.yaml -f broken/05.yaml up -d
+services:
+  legacy-shop:
+    image: ${LAB_IMAGE:-ghcr.io/rvtsakunov/docker-lab/lab:1.1}
+    environment:
+      - LAB_ROLE=squatter
+    ports:
+      - "8888:8080"
+    restart: always

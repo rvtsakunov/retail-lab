@@ -1,0 +1,5 @@
+# Поломка B6. Запуск: docker compose -f compose.yaml -f broken/06.yaml up -d
+services:
+  lab:
+    environment:
+      - LAB_SCENARIO=cart-500

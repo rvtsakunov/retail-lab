@@ -1,0 +1,5 @@
+# Поломка B3. Запуск: docker compose -f compose.yaml -f broken/03.yaml up -d
+services:
+  ui:
+    environment:
+      - RETAIL_UI_ENDPOINTS_CARTS=http://localhost:8080

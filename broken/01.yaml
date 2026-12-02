@@ -1,0 +1,5 @@
+# Поломка B1. Запуск: docker compose -f compose.yaml -f broken/01.yaml up -d
+services:
+  catalog:
+    environment:
+      - RETAIL_CATALOG_PERSISTENCE_PASSWORD=catalog-pass-2024

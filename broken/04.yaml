@@ -1,0 +1,5 @@
+# Поломка B4. Запуск: docker compose -f compose.yaml -f broken/04.yaml up -d
+services:
+  orders:
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8081/actuator/health || exit 1"]

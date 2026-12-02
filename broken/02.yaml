@@ -1,0 +1,6 @@
+# Поломка B2. Запуск: docker compose -f compose.yaml -f broken/02.yaml up -d
+services:
+  orders:
+    mem_limit: 256m
+    environment:
+      - JAVA_OPTS=-Xms400m -Xmx400m -XX:+AlwaysPreTouch
